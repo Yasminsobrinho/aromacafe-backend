@@ -1,9 +1,9 @@
 import { Module } from '@nestjs/common';
+import { ProdutosModule } from '../produtos/produtos.module';
 import { MenuController } from './menu.controller';
-import { MenuService } from './menu.service';
 
 @Module({
+  imports: [ProdutosModule],
   controllers: [MenuController],
-  providers: [MenuService],
 })
 export class MenuModule {}

@@ -1,126 +1,56 @@
-<p align="center">
-  <a href="http://nestjs.com/" target="blank"><img src="https://nestjs.com/img/logo-small.svg" width="120" alt="Nest Logo" /></a>
-</p>
+# Aroma Café Backend
 
-[circleci-image]: https://img.shields.io/circleci/build/github/nestjs/nest/master?token=abc123def456
-[circleci-url]: https://circleci.com/gh/nestjs/nest
+API em NestJS com MongoDB para o catálogo do frontend Aroma Café.
 
-  <p align="center">A progressive <a href="http://nodejs.org" target="_blank">Node.js</a> framework for building efficient and scalable server-side applications.</p>
-    <p align="center">
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/v/@nestjs/core.svg" alt="NPM Version" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/l/@nestjs/core.svg" alt="Package License" /></a>
-<a href="https://www.npmjs.com/~nestjscore" target="_blank"><img src="https://img.shields.io/npm/dm/@nestjs/common.svg" alt="NPM Downloads" /></a>
-<a href="https://circleci.com/gh/nestjs/nest" target="_blank"><img src="https://img.shields.io/circleci/build/github/nestjs/nest/master" alt="CircleCI" /></a>
-<a href="https://discord.gg/G7Qnnhy" target="_blank"><img src="https://img.shields.io/badge/discord-online-brightgreen.svg" alt="Discord"/></a>
-<a href="https://opencollective.com/nest#backer" target="_blank"><img src="https://opencollective.com/nest/backers/badge.svg" alt="Backers on Open Collective" /></a>
-<a href="https://opencollective.com/nest#sponsor" target="_blank"><img src="https://opencollective.com/nest/sponsors/badge.svg" alt="Sponsors on Open Collective" /></a>
-  <a href="https://paypal.me/kamilmysliwiec" target="_blank"><img src="https://img.shields.io/badge/Donate-PayPal-ff3f59.svg" alt="Donate us"/></a>
-    <a href="https://opencollective.com/nest#sponsor"  target="_blank"><img src="https://img.shields.io/badge/Support%20us-Open%20Collective-41B883.svg" alt="Support us"></a>
-  <a href="https://twitter.com/nestframework" target="_blank"><img src="https://img.shields.io/twitter/follow/nestframework.svg?style=social&label=Follow" alt="Follow us on Twitter"></a>
-</p>
-  <!--[![Backers on Open Collective](https://opencollective.com/nest/backers/badge.svg)](https://opencollective.com/nest#backer)
-  [![Sponsors on Open Collective](https://opencollective.com/nest/sponsors/badge.svg)](https://opencollective.com/nest#sponsor)-->
+## Executar localmente
 
-## Description
+1. Copie `.env.example` para `.env`.
+2. Inicie o MongoDB local com `docker compose up -d mongodb`.
+3. Execute `npm install` e `npm run start:dev`.
 
-[Nest](https://github.com/nestjs/nest) framework TypeScript starter repository.
+Na primeira inicialização, o backend cria as coleções `usuarios`, `produtos` e `historicoCompras`. Uma carga idempotente insere os 15 usuários fictícios e 15 compras de exemplo do material fornecido. As senhas dos exemplos são armazenadas com hash scrypt, e os `_id` de usuários, pagamentos, produtos e compras são gerados pelo MongoDB/Mongoose.
 
-## Project setup
+O catálogo mantém os 25 itens do frontend como fonte principal, mesclados com os produtos adicionais do material sem duplicar os nomes existentes. A coleção inclui estoque e disponibilidade; valores de estoque da carga são dados demonstrativos e devem ser ajustados para a operação real. A carga não sobrescreve produtos, usuários ou compras existentes.
 
-```bash
-$ npm install
-```
+O padrão de conexão é `mongodb://127.0.0.1:27017/aromacafe`. Para outro ambiente, configure `MONGODB_URI`. `PORT` define a porta HTTP; `FRONTEND_URL` define as origens CORS permitidas (separe várias origens por vírgula); `SWAGGER_PATH` define o caminho da documentação. Em produção, use uma URI protegida e credenciais próprias.
 
-## Compile and run the project
+## Catálogo
 
-```bash
-# development
-$ npm run start
+- `GET /api/menu?categoria=salgados&busca=pao` e `GET /api/menu/:id`
+- `GET /api/produtos?categoria=doces&busca=bolo` e `GET /api/produtos/:id`
+- `GET /api/foods` e `GET /api/foods/:categoria`
+- `GET /api/drinks`
+- `GET /api/health`
 
-# watch mode
-$ npm run start:dev
+Categorias aceitas nos filtros são `salgados`, `doces` e `bebidas`. Os endpoints `/api/foods*` e `/api/drinks` retornam `{ total, data }`; menu e produtos retornam itens ou listas diretamente. A interface Swagger fica em `/docs` (configurável por `SWAGGER_PATH`) e o JSON OpenAPI em `/docs-json`.
 
-# production mode
-$ npm run start:prod
-```
+O Angular usa `src/app/core/services/api-url.ts` como base de URL do backend. No desenvolvimento, o valor padrão é `http://localhost:3000/api`; altere-o para o endereço do backend no ambiente de destino.
 
-## Run tests
+## Modelo de dados
 
-```bash
-# unit tests
-$ npm run test
+- `usuarios`: dados de cadastro, endereço, senha com hash e formas de pagamento com token e apenas os últimos quatro dígitos do cartão. Índice único no e-mail.
+- `produtos`: identificador estável para a API, nome, categoria, preço, descrição, estoque e disponibilidade. Índices para categoria e disponibilidade.
+- `historicoCompras`: referência ao usuário e aos produtos, cópias do nome e preço no momento da compra, endereço e pagamento usados na entrega e valores monetários BSON `Decimal128`. Índice por cliente e data decrescente.
 
-# e2e tests
-$ npm run test:e2e
+Os 15 usuários e as 15 compras são dados fictícios apenas para desenvolvimento. Tokens e dados de cartão são exemplos, não credenciais de pagamento válidas.
 
-# test coverage
-$ npm run test:cov
-```
+## Divisão do backend para sete pessoas
 
-## Deployment
+| Pessoa | Responsabilidade |
+| --- | --- |
+| 1 — Integração e arquitetura | Contratos HTTP, configuração do NestJS, CORS e integração entre frontend e módulos. |
+| 2 — Usuários e autenticação | Cadastro, login, perfis, autorização e recuperação de conta. |
+| 3 — Catálogo e estoque | Produtos, categorias, preços e disponibilidade. Catálogo MongoDB e carga inicial implementados. |
+| 4 — Carrinho e pedidos | Persistência do carrinho, checkout e ciclo de vida dos pedidos. |
+| 5 — Pagamentos | Integração com provedor, confirmação e tratamento idempotente. |
+| 6 — Entrega e atendimento | Endereços, opções de entrega, acompanhamento e notificações. |
+| 7 — Administração e qualidade | Rotas administrativas, testes de integração, automação, documentação e operação do banco. |
 
-When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.
+Os schemas e dados iniciais de usuários, produtos e histórico de compras estão implementados. As APIs de cadastro/login e operações de pedidos, pagamentos, entrega e administração ainda não fazem parte deste backend.
 
-If you are looking for a cloud-based platform to deploy your NestJS application, check out [Mau](https://mau.nestjs.com), our official platform for deploying NestJS applications on AWS. Mau makes deployment straightforward and fast, requiring just a few simple steps:
+## Validar
 
 ```bash
-$ npm install -g @nestjs/mau
-$ mau deploy
+npm test -- --runInBand
+npm run build
 ```
-
-With Mau, you can deploy your application in just a few clicks, allowing you to focus on building features rather than managing infrastructure.
-
-## Observability
-
-In production applications, observability is essential for understanding how your system behaves, detecting issues early, and maintaining reliable performance.
-
-[NestJS Observe](https://observe.nestjs.com) automatically instruments your NestJS application, giving you deep visibility into your system with minimal setup:
-
-- **Distributed tracing:** Follow requests across services and understand how they flow through your system.
-- **Waterfall analysis:** Visualize request execution and identify slow operations, bottlenecks, and unexpected delays.
-- **Performance analysis:** Analyze application performance in real time and quickly pinpoint areas that need optimization.
-- **Metrics:** Track key application and infrastructure metrics to understand system health and performance trends.
-- **Logging:** Centralize and correlate logs with traces and other telemetry to make debugging easier.
-- **Error tracking:** Detect errors quickly and investigate their root causes with the surrounding context.
-- **SLA monitoring:** Track service-level objectives and identify when your application is approaching or exceeding defined thresholds.
-- **Alarms and alerts:** Set up alerts for critical errors, performance degradation, SLA violations, and other anomalies so your team can react quickly.
-
-This project is already instrumented. To connect it, run this and approve the code it prints at [observe.nestjs.com/link](https://observe.nestjs.com/link) - signing up for free if you have no account:
-
-```bash
-$ npx @nestjs/observe link
-```
-
-It writes the app key and secret into `.env` and makes every `nest start` script (`start`, `start:dev`, `start:debug`) load it. In production, set `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment instead.
-
-Or do it by hand: create an application and an API key at [observe.nestjs.com](https://observe.nestjs.com), and set the pair as `OBSERVE_APP_KEY` and `OBSERVE_APP_SECRET` in the environment the app runs in.
-
-The free plan needs no payment details and covers 300,000 events a month. You can also browse the [live demo](https://www.observe-demo.nestjs.com/dashboard) first - the whole dashboard over a busy service's data, with nothing to install.
-
-## Resources
-
-Check out a few resources that may come in handy when working with NestJS:
-
-- Visit the [NestJS Documentation](https://docs.nestjs.com) to learn more about the framework.
-- For questions and support, please visit our [Discord channel](https://discord.gg/G7Qnnhy).
-- To dive deeper and get more hands-on experience, check out our official video [courses](https://courses.nestjs.com/).
-- Deploy your application to AWS with the help of [NestJS Mau](https://mau.nestjs.com) in just a few clicks.
-- Auto-instrument your application with [NestJS Observe](https://observe.nestjs.com). Distributed tracing, metrics, and logging made easy. Error tracking and performance monitoring for your NestJS applications.
-- Visualize your application graph and interact with the NestJS application in real-time using [NestJS Devtools](https://devtools.nestjs.com).
-- Need help with your project (part-time to full-time)? Check out our official [enterprise support](https://enterprise.nestjs.com).
-- To stay in the loop and get updates, follow us on [X](https://x.com/nestframework) and [LinkedIn](https://linkedin.com/company/nestjs).
-- Looking for a job, or have a job to offer? Check out our official [Jobs board](https://jobs.nestjs.com).
-
-## Support
-
-Nest is an MIT-licensed open source project. It can grow thanks to the sponsors and support by the amazing backers. If you'd like to join them, please [read more here](https://docs.nestjs.com/support).
-
-## Stay in touch
-
-- Author - [Kamil Myśliwiec](https://twitter.com/kammysliwiec)
-- Website - [https://nestjs.com](https://nestjs.com/)
-- Twitter - [@nestframework](https://twitter.com/nestframework)
-
-## License
-
-Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
