@@ -25,6 +25,8 @@ A versão navegável fica no Swagger: `http://localhost:3000/docs`.
 | `PORT` | `3000` | Porta da API |
 | `MONGODB_URI` | `mongodb+srv://USUARIO:SENHA@aromacafe.uxuya1r.mongodb.net/aromacafe` | Conexão com o MongoDB Atlas (obrigatória) |
 | `FRONTEND_URL` | `http://localhost:4200` | Origem permitida no CORS |
+| `JWT_SECRET` | `um-segredo-grande` | Chave que assina os tokens de login (obrigatória; o mesmo valor para toda a equipe) |
+| `JWT_EXPIRES_IN_SECONDS` | `604800` | Validade do token em segundos (padrão: 7 dias) |
 
 O `.env` nunca vai para o Git. Use o `.env.example` como modelo.
 
@@ -100,17 +102,61 @@ Campos enviados no corpo:
 
 O total é recalculado no servidor a partir dos itens.
 
+### Autenticação
+
+| Método | Rota | Proteção | Resposta |
+|---|---|---|---|
+| POST | `/api/auth/register` (também `/api/auth/cadastro`) | pública | 201 `{ token, usuario }`; 400 dados inválidos; 409 e-mail já cadastrado |
+| POST | `/api/auth/login` | pública | 200 `{ token, usuario }`; 400 dados inválidos; 401 e-mail ou senha inválidos |
+
+Corpo do cadastro:
+
+| Campo | Tipo | Obrigatório | Exemplo |
+|---|---|---|---|
+| `nome` | texto (mín. 3) | sim | `"Maria Silva"` |
+| `email` | e-mail | sim | `"maria@email.com"` |
+| `senha` | texto (mín. 6, máx. 72) | sim | `"minhasenha123"` |
+| `telefone` | texto (mín. 10) | não | `"21999998888"` |
+
+Corpo do login: `email` e `senha`, ambos obrigatórios.
+
+Resposta do cadastro e do login:
+
+```json
+{
+  "token": "eyJhbGciOi...",
+  "usuario": { "id": "664f1c2e8a1b2c3d4e5f6a7b", "nome": "Maria Silva", "email": "maria@email.com", "role": "user" }
+}
+```
+
+Sobre o token:
+
+- Enviar em `Authorization: Bearer <token>` nas rotas protegidas.
+- Validade em segundos pela variável `JWT_EXPIRES_IN_SECONDS` (padrão: 7 dias).
+- Dentro dele vão `sub` (id do usuário), `email` e `role`.
+- `role` é `user` ou `admin`. O cadastro sempre cria `user` e não aceita o campo `role` (400).
+- Para proteger uma rota, use `@UseGuards(AuthGuard)` (de `src/auth/auth.guard.js`). O usuário logado fica em `req.user`.
+
+### Usuários
+
+| Método | Rota | Proteção | Resposta |
+|---|---|---|---|
+| GET | `/api/users/me` (também `/api/usuarios/me`) | token | 200 perfil; 401 sem token ou token inválido |
+| PATCH | `/api/users/me` | token | 200 perfil atualizado; 400 dados inválidos; 401 sem token |
+
+Campos do usuário na resposta: `id`, `nome`, `email`, `role`, `telefone`, `cep`, `endereco`, `numero`, `bairro`, `complemento`, `createdAt`, `updatedAt`. A senha nunca é devolvida.
+
+Campos aceitos no PATCH (todos opcionais): `nome` (mín. 3), `telefone` (mín. 10), `cep`, `endereco` (mín. 3), `numero`, `bairro` (mín. 3), `complemento`. E-mail, senha e role não podem ser alterados por essa rota (400).
+
 ## Endpoints propostos (a definir por cada responsável)
 
 Cada responsável detalha os campos no Swagger do próprio módulo e atualiza este arquivo.
 
 | Responsável | Método e rota | Descrição |
 |---|---|---|
-| 1. Autenticação | POST `/api/auth/cadastro` | Cria usuário |
-| 1. Autenticação | POST `/api/auth/login` | Login com e-mail e senha, devolve token |
 | 1. Autenticação | POST `/api/auth/google` | Login com token do Google |
 | 1. Autenticação | POST `/api/auth/apple` | Login com token da Apple |
-| 1. Autenticação | GET, PATCH, DELETE `/api/usuarios/me` | Perfil do usuário logado |
+| 1. Autenticação | DELETE `/api/users/me` | Exclui a conta do usuário logado |
 | 2. Administração | POST `/api/admin/login` | Login do administrador |
 | 2. Administração | POST, PATCH, DELETE `/api/foods` e `/api/drinks` | Gerenciar cardápio (admin) |
 | 2. Administração | GET `/api/admin/resumo` | Números do painel |
