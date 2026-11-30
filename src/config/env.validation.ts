@@ -1,7 +1,7 @@
 ﻿// Valida as variáveis do .env na inicialização.
 // Se faltar alguma obrigatória, o app não sobe e mostra qual está faltando.
 export function validateEnv(config: Record<string, unknown>) {
-  const obrigatorias = ['MONGODB_URI'];
+  const obrigatorias = ['MONGODB_URI', 'JWT_SECRET'];
   const faltando = obrigatorias.filter((nome) => !config[nome]);
 
   if (faltando.length > 0) {
@@ -11,3 +11,4 @@ export function validateEnv(config: Record<string, unknown>) {
   }
   return config;
 }
+
