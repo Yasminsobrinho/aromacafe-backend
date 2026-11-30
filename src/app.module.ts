@@ -1,5 +1,4 @@
-﻿
-import { Module } from '@nestjs/common';
+﻿import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AppController } from './app.controller.js';
@@ -12,10 +11,10 @@ import { AuthModule } from './auth/auth.module.js';
 
 @Module({
   imports: [
-    // LÃª e valida o .env em todo o projeto
+    // Lê e valida o .env em todo o projeto
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnv }),
 
-    // ConexÃ£o com o MongoDB Atlas
+    // Conexão com o MongoDB Atlas
     MongooseModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
@@ -23,7 +22,7 @@ import { AuthModule } from './auth/auth.module.js';
       }),
     }),
 
-    // MÃ³dulos iniciais da cafeteria
+    // Módulos iniciais da cafeteria
     FoodsModule,
     DrinksModule,
     PedidosModule,
@@ -33,4 +32,3 @@ import { AuthModule } from './auth/auth.module.js';
   controllers: [AppController],
 })
 export class AppModule {}
-
