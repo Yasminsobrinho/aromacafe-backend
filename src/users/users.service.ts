@@ -20,11 +20,18 @@ export class UsersService {
     email: string;
     senhaHash: string;
     telefone?: string;
+    dataNascimento?: string;
+    cep?: string;
+    endereco?: string;
+    numero?: string;
+    bairro?: string;
+    complemento?: string;
+    cidade?: string;
+    estado?: string;
   }) {
     try {
       return await this.usuarioModel.create(dados);
     } catch (erro) {
-      // 11000 = índice único violado (e-mail repetido)
       if (
         typeof erro === 'object' &&
         erro !== null &&
@@ -37,7 +44,6 @@ export class UsersService {
     }
   }
 
-  // Só o login precisa do hash da senha
   findByEmailWithPassword(email: string) {
     return this.usuarioModel.findOne({ email }).select('+senhaHash').exec();
   }
@@ -51,7 +57,6 @@ export class UsersService {
   }
 
   async updateMe(id: string, dto: UpdateMeDto) {
-    // Remove campos undefined para não sobrescrever nada sem querer
     const campos = Object.fromEntries(
       Object.entries(dto).filter(([, valor]) => valor !== undefined),
     );

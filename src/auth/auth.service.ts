@@ -24,6 +24,14 @@ export class AuthService {
       email: dto.email,
       senhaHash,
       telefone: dto.telefone,
+      dataNascimento: dto.dataNascimento,
+      cep: dto.endereco?.cep,
+      endereco: dto.endereco?.rua,
+      numero: dto.endereco?.numero,
+      bairro: dto.endereco?.bairro,
+      complemento: dto.endereco?.complemento,
+      cidade: dto.endereco?.cidade,
+      estado: dto.endereco?.estado,
     });
 
     return this.gerarResposta(usuario);
@@ -33,7 +41,6 @@ export class AuthService {
     const usuario = await this.usersService.findByEmailWithPassword(dto.email);
     const senhaOk = usuario ? await compare(dto.senha, usuario.senhaHash) : false;
 
-    // Mesma mensagem para e-mail inexistente e senha errada (não revela qual)
     if (!usuario || !senhaOk) {
       throw new UnauthorizedException('E-mail ou senha inválidos.');
     }
