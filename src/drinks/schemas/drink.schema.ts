@@ -18,6 +18,12 @@ export class Drink {
 
   @Prop()
   image?: string;
+
+ @Prop({ type: Number, default: 0 })
+estoque: number;
+
+ @Prop({ type: Number, default: 5 })
+estoqueMinimo: number;
 }
 
 export type DrinkDocument = HydratedDocument<Drink>;

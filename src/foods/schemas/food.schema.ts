@@ -22,7 +22,14 @@ export class Food {
   // Nome do arquivo na pasta public do Angular, ex.: 'brownie.jpg'
   @Prop({ required: true })
   imagem: string;
+
+   @Prop({ type: Number, default: 0 })
+estoque: number;
+
+ @Prop({ type: Number, default: 5 })
+estoqueMinimo: number;
 }
+
 
 export type FoodDocument = HydratedDocument<Food>;
 export const FoodSchema = SchemaFactory.createForClass(Food);
