@@ -11,6 +11,7 @@ import {
 import { AuthService } from './auth.service.js';
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { AdminLoginDto } from './dto/admin-login.dto.js';
 import { AuthResponseDto } from './dto/auth-response.dto.js';
 
 @ApiTags('Autenticação')
@@ -25,6 +26,13 @@ export class AuthController {
   @ApiConflictResponse({ description: 'E-mail já cadastrado' })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
+  }
+
+  @Post('admin-login')
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Login da equipe administrativa' })
+  adminLogin(@Body() dto: AdminLoginDto) {
+    return this.authService.loginEquipe(dto.nome, dto.senha);
   }
 
   @Post('login')

@@ -60,6 +60,8 @@ export class Pedido {
     enum: ['recebido', 'preparando', 'entregue', 'cancelado'],
   })
   status: string;
+  @Prop({ type: Number, default: 0 })
+estoque: number;
 }
 
 export type PedidoDocument = HydratedDocument<Pedido>;
