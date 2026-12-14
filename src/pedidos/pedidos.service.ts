@@ -14,7 +14,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
-import { Pedido } from './schemas/pedido.schema.js';
+import { Pedido, type PedidoDocument } from './schemas/pedido.schema.js';
 import { CreatePedidoDto } from './dto/create-pedido.dto.js';
 import { PedidoCriadoDto } from './dto/pedido-response.dto.js';
 import {
@@ -269,13 +269,14 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       throw new ServiceUnavailableException('Pagamento online indisponível.');
     }
     const itensCalculados = [];
+    const estoqueItens: { tipo: 'food' | 'drink'; id: string; quantidade: number }[] = [];
 
     for (const item of dto.itens) {
       let nome: string;
       let preco: number;
 
       if (item.tipo === 'food') {
-        const produto = await this.foodModel.findById(item.produtoId).exec();
+        const produto = await this.foodModel.findById(item.produtoId).lean().exec();
 
         if (!produto) {
           throw new NotFoundException(
@@ -285,8 +286,9 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
         nome = produto.nome;
         preco = produto.preco;
+        if (typeof produto.estoque === 'number') estoqueItens.push({ tipo: 'food', id: item.produtoId, quantidade: item.quantidade });
       } else {
-        const produto = await this.drinkModel.findById(item.produtoId).exec();
+        const produto = await this.drinkModel.findById(item.produtoId).lean().exec();
 
         if (!produto) {
           throw new NotFoundException(
@@ -296,6 +298,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
         nome = produto.name;
         preco = produto.price;
+        if (typeof produto.estoque === 'number') estoqueItens.push({ tipo: 'drink', id: item.produtoId, quantidade: item.quantidade });
       }
 
       if (!Number.isFinite(preco) || preco < 0) {
@@ -373,7 +376,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       ? 'recebido'
       : 'aguardando_pagamento';
 
-    const statusPagamentoInicial = 'pendente';
+    const chaveResumo = randomBytes(32).toString('base64url');
 
     const dadosPedido = {
       cliente: {
@@ -389,7 +392,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       },
       itens: itensCalculados,
       formaPagamento: dto.formaPagamento,
-      statusPagamento: statusPagamentoInicial,
+      statusPagamento: 'pendente',
       valorTroco: dto.valorTroco,
       subtotal,
       desconto,
@@ -401,12 +404,32 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       status: statusInicial,
       historico: [{ status: statusInicial, em: new Date() }],
       notificacoesPendentes: pagamentoEmDinheiro ? [{ status: 'recebido' }] : [],
-    };
-    const chaveResumo = randomBytes(32).toString('base64url');
-    const pedido = await this.salvarNovoPedido({
-      ...dadosPedido,
       chaveResumoHash: hashChaveResumo(chaveResumo),
-    });
+    };
+
+    // Só baixa estoque de produtos com contagem registrada no banco.
+    const baixasAplicadas: typeof estoqueItens = [];
+    let pedido: PedidoDocument;
+    try {
+      for (const item of estoqueItens) {
+        const baixado = await this.movimentarEstoque(item.tipo, item.id, -item.quantidade);
+        if (baixado.modifiedCount !== 1) {
+          throw new BadRequestException(
+            'Estoque insuficiente para o produto ' + item.id + '.',
+          );
+        }
+        baixasAplicadas.push(item);
+      }
+      pedido = await this.salvarNovoPedido(dadosPedido);
+    } catch (erro) {
+      const reposicoes = await Promise.allSettled(baixasAplicadas.map((item) =>
+        this.movimentarEstoque(item.tipo, item.id, item.quantidade),
+      ));
+      if (reposicoes.some((resultado) => resultado.status === 'rejected' || resultado.value.modifiedCount !== 1)) {
+        this.logger.error('Não foi possível repor todo o estoque após falha ao criar o pedido.');
+      }
+      throw erro;
+    }
 
     if (pagamentoEmDinheiro) {
       await this.notificar(pedido, 'recebido');
@@ -422,6 +445,14 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       codigoAcompanhamento: pedido.codigoAcompanhamento!,
       chaveResumo,
     };
+  }
+
+  private movimentarEstoque(tipo: 'food' | 'drink', id: string, variacao: number) {
+    const filtro = { _id: id, ...(variacao < 0 ? { estoque: { $gte: -variacao } } : {}) };
+    const alteracao = { $inc: { estoque: variacao } };
+    return tipo === 'food'
+      ? this.foodModel.updateOne(filtro, alteracao).exec()
+      : this.drinkModel.updateOne(filtro, alteracao).exec();
   }
 
   private async salvarNovoPedido(dados: Partial<Pedido>) {
@@ -669,4 +700,69 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       );
     }
   }
+
+  async listarPedidos(limite = 100) {
+    const pedidos = await this.pedidoModel.find().sort({ createdAt: -1 }).limit(limite).lean().exec();
+    return { total: pedidos.length, data: pedidos };
+  }
+
+  async resumoAdministrativo() {
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const inicioMes = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+    const statusVenda = { $nin: ['cancelado', 'aguardando_pagamento'] };
+    const [pedidosHoje, vendasHoje, vendasMes, totalPedidos, pedidosRecentes] = await Promise.all([
+      this.pedidoModel.countDocuments({ createdAt: { $gte: hoje }, status: { $ne: 'cancelado' } }),
+      this.pedidoModel.aggregate([{ $match: { createdAt: { $gte: hoje }, status: statusVenda } }, { $group: { _id: null, total: { $sum: '$total' } } }]),
+      this.pedidoModel.aggregate([{ $match: { createdAt: { $gte: inicioMes }, status: statusVenda } }, { $group: { _id: null, total: { $sum: '$total' } } }]),
+      this.pedidoModel.countDocuments(),
+      this.pedidoModel.find().sort({ createdAt: -1 }).limit(5).lean().exec(),
+    ]);
+    return {
+      pedidosHoje,
+      vendasHoje: vendasHoje[0]?.total ?? 0,
+      vendasMes: vendasMes[0]?.total ?? 0,
+      totalPedidos,
+      pedidosRecentes,
+    };
+  }
+
+  async listarProdutosAdministrativos() {
+    const [comidas, bebidas] = await Promise.all([
+      this.foodModel.find().lean().exec(),
+      this.drinkModel.find().lean().exec(),
+    ]);
+    return {
+      total: comidas.length + bebidas.length,
+      data: [
+        ...comidas.map((p: any) => ({ id: String(p._id), tipo: 'food', nome: p.nome, estoque: p.estoque ?? null, estoqueMinimo: p.estoqueMinimo ?? 5 })),
+        ...bebidas.map((p: any) => ({ id: String(p._id), tipo: 'drink', nome: p.name, estoque: p.estoque ?? null, estoqueMinimo: p.estoqueMinimo ?? 5 })),
+      ],
+    };
+  }
+
+  async listarEstoqueBaixo() {
+    const filtro = { estoque: { $ne: null }, $expr: { $lte: ['$estoque', { $ifNull: ['$estoqueMinimo', 5] }] } };
+    const [comidas, bebidas] = await Promise.all([
+      this.foodModel.find(filtro).lean().exec(),
+      this.drinkModel.find(filtro).lean().exec(),
+    ]);
+    return {
+      total: comidas.length + bebidas.length,
+      data: [
+        ...comidas.map((p) => ({ id: String(p._id), tipo: 'food', nome: p.nome, estoque: p.estoque, estoqueMinimo: p.estoqueMinimo ?? 5 })),
+        ...bebidas.map((p) => ({ id: String(p._id), tipo: 'drink', nome: p.name, estoque: p.estoque, estoqueMinimo: p.estoqueMinimo ?? 5 })),
+      ],
+    };
+  }
+
+  async atualizarEstoque(tipo: 'food' | 'drink', id: string, estoque: number, estoqueMinimo?: number) {
+    if (!Number.isInteger(estoque) || estoque < 0) throw new BadRequestException('Estoque deve ser um número inteiro maior ou igual a zero.');
+    if (estoqueMinimo !== undefined && (!Number.isInteger(estoqueMinimo) || estoqueMinimo < 0)) throw new BadRequestException('Estoque mínimo inválido.');
+    const model: Model<any> = tipo === 'food' ? this.foodModel : this.drinkModel;
+    const atualizado = await model.findByIdAndUpdate(id, { $set: { estoque, ...(estoqueMinimo === undefined ? {} : { estoqueMinimo }) } }, { new: true }).lean().exec();
+    if (!atualizado) throw new NotFoundException('Produto não encontrado.');
+    return atualizado;
+  }
+
 }

@@ -97,6 +97,9 @@ export class Pedido {
   })
   status: string;
 
+  @Prop({ type: Number, default: 0 })
+  estoque: number;
+
   // ---- Entrega e acompanhamento (campos novos; pedidos antigos continuam válidos) ----
 
   @Prop({ default: 'entrega', enum: ['entrega', 'retirada'] })

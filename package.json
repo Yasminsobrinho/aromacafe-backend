@@ -1,7 +1,7 @@
 {
   "name": "aromacafe-backend",
   "version": "0.0.1",
-  "description": "",
+  "description": "API da cafeteria AromaCafé. Consumida pelo frontend Angular (`aromacafe-frontend`).",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
@@ -32,6 +32,9 @@
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
     "mercadopago": "^3.7.0",
     "mongoose": "^9.12.3",
     "nodemailer": "^10.6.6",
@@ -56,5 +59,19 @@
     "typescript": "^6.0.2",
     "vite": "^8.0.0",
     "vitest": "^4.1.2"
-  }
+  },
+  "main": "index.js",
+  "directories": {
+    "doc": "docs",
+    "test": "test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Yasminsobrinho/aromacafe-backend.git"
+  },
+  "keywords": [],
+  "bugs": {
+    "url": "https://github.com/Yasminsobrinho/aromacafe-backend/issues"
+  },
+  "homepage": "https://github.com/Yasminsobrinho/aromacafe-backend#readme"
 }
