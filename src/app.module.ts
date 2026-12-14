@@ -8,6 +8,7 @@ import { DrinksModule } from './drinks/drinks.module.js';
 import { PedidosModule } from './pedidos/pedidos.module.js';
 import { UsersModule } from './users/users.module.js';
 import { AuthModule } from './auth/auth.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { AuthModule } from './auth/auth.module.js';
     PedidosModule,
     UsersModule,
     AuthModule,
+    PaymentsModule,
   ],
   controllers: [AppController],
 })

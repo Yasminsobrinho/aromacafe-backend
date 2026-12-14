@@ -1,7 +1,16 @@
-﻿// Valida as variáveis do .env na inicialização.
-// Se faltar alguma obrigatória, o app não sobe e mostra qual está faltando.
+﻿
 export function validateEnv(config: Record<string, unknown>) {
-  const obrigatorias = ['MONGODB_URI', 'JWT_SECRET'];
+  const obrigatorias = [
+    'MONGODB_URI',
+    'JWT_SECRET',
+  ];
+  if (config.MERCADO_PAGO_ACCESS_TOKEN) {
+    obrigatorias.push('MERCADO_PAGO_WEBHOOK_SECRET');
+  }
+  if (config.NOTIFY_WHATSAPP_PROVIDER === 'meta') {
+    obrigatorias.push('WHATSAPP_PHONE_NUMBER_ID', 'WHATSAPP_ACCESS_TOKEN');
+  }
+
   const faltando = obrigatorias.filter((nome) => !config[nome]);
 
   if (faltando.length > 0) {
@@ -9,6 +18,6 @@ export function validateEnv(config: Record<string, unknown>) {
       `Variáveis de ambiente ausentes no .env: ${faltando.join(', ')}`,
     );
   }
+
   return config;
 }
-

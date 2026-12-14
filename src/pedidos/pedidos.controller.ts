@@ -1,4 +1,5 @@
 ﻿import { Body, Controller, Post } from '@nestjs/common';
+import { Header } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
   ApiCreatedResponse,
@@ -15,6 +16,7 @@ export class PedidosController {
   constructor(private readonly pedidosService: PedidosService) {}
 
   @Post()
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Finaliza um pedido (checkout)' })
   @ApiCreatedResponse({ type: PedidoCriadoDto })
   @ApiBadRequestResponse({ description: 'Dados inválidos' })

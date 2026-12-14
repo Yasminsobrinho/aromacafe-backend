@@ -16,7 +16,7 @@ async function bootstrap() {
   // CORS: libera o Angular (ng serve roda em localhost:4200)
   app.enableCors({
     origin: process.env.FRONTEND_URL ?? 'http://localhost:4200',
-    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   });
 
   // Valida os DTOs e recusa campos que não existem no contrato

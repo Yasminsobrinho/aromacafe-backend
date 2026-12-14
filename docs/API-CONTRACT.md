@@ -80,7 +80,7 @@ Campos de Drink (em inglês porque o `cardapio.ts` do Angular lê assim):
 
 | Método | Rota | Resposta |
 |---|---|---|
-| POST | `/api/pedidos` | 201 `{ numero, total, desconto }`; 400 se inválido |
+| POST | `/api/pedidos` | 201 com `numero`, `subtotal`, `desconto`, `taxaEntrega`, `total`, `previsaoMinutos` e `codigoAcompanhamento`; 422 se não puder entregar |
 
 Campos enviados no corpo:
 
@@ -89,18 +89,50 @@ Campos enviados no corpo:
 | `nome` | texto (mín. 3) | sim | `"Maria Silva"` |
 | `email` | e-mail | sim | `"maria@email.com"` |
 | `telefone` | texto (mín. 10) | sim | `"21999998888"` |
-| `cep` | texto | não | `"20040-020"` |
-| `endereco` | texto (mín. 3) | sim | `"Av. Rio Branco"` |
-| `numero` | texto | sim | `"100"` |
-| `bairro` | texto (mín. 3) | sim | `"Centro"` |
+| `tipoEntrega` | `entrega` ou `retirada` | não, padrão `entrega` | `"entrega"` |
+| `cep` | texto com 8 dígitos | na entrega | `"20040-020"` |
+| `endereco` | texto (mín. 3) | na entrega | `"Av. Rio Branco"` |
+| `numero` | texto | na entrega | `"100"` |
+| `bairro` | texto (mín. 3) | na entrega | `"Centro"` |
 | `complemento` | texto | não | `"Apto 12"` |
 | `formaPagamento` | `Cartão`, `Dinheiro` ou `Pix` | sim | `"Pix"` |
 | `tipoCartao` | `credito` ou `debito` | não | `"credito"` |
 | `valorTroco` | número | não | `50` |
-| `desconto` | número | não | `0` |
-| `itens` | lista de `{ nome, preco, quantidade }` (mín. 1 item) | sim | `[{ "nome": "Brownie", "preco": 7, "quantidade": 2 }]` |
+| `cupom` | texto | não | `"AROMA10"` |
+| `itens` | lista de `{ produtoId, tipo, quantidade }` (mín. 1 item) | sim | `[{ "produtoId": "507f1f77bcf86cd799439011", "tipo": "food", "quantidade": 2 }]` |
 
-O total é recalculado no servidor a partir dos itens.
+O servidor recalcula os preços, o cupom e a taxa de entrega. O pedido mínimo e o frete grátis usam o subtotal após o desconto.
+
+### Pagamentos, entrega e acompanhamento
+
+| Método e rota | Comportamento |
+|---|---|
+| `POST /api/payments` | Recebe `numeroPedido` e `codigoAcompanhamento`. Para cartão, envia também `token`, `paymentMethodId`, `paymentTypeId` e `installments` a partir do Brick. Para pedir outra cobrança após uma recusa ou expiração, envie `tentativaAnterior` com o número da tentativa encerrada. |
+| `POST /api/payments/webhook` | Recebe eventos de Orders do Mercado Pago. Valida a assinatura e consulta a cobrança no provedor antes de aplicar o resultado ao pedido. |
+| `GET /api/delivery/quote?cep=20040-020&subtotal=45.50` | Informa cobertura, frete, mínimo, previsão e `podeFinalizar`. A consulta apenas por bairro é uma estimativa. A entrega exige CEP. |
+| `POST /api/delivery/zones` | Cadastra uma zona com taxas, mínimo, previsão e faixas de CEP. Exige token de administrador. |
+| `GET /api/pedidos/acompanhar/:codigo` | Informa pagamento, status, previsão e histórico do pedido. |
+| `PATCH /api/pedidos/acompanhar/:codigo/whatsapp` | Salva a preferência do cliente para esse pedido. Envie `{ "receberWhatsApp": true }` ou `false` nesse campo. |
+| `PATCH /api/pedidos/:numero/status` | Atualiza o andamento e enfileira as notificações do cliente. Envie `{ "status": "preparando" }`. Exige token de administrador. |
+| `GET /api/notifications?status=falhou` | Consulta a fila de notificações. Exige token de administrador. |
+
+Configure o Access Token e o segredo do webhook no backend e a chave pública correspondente em `src/environments/` do frontend. No painel do Mercado Pago, selecione notificações de **Orders** e aponte para o endereço HTTPS público de `/api/payments/webhook`. O frontend tokeniza o cartão com o Brick e o banco registra identificadores da cobrança, tipo de cartão e resultado.
+
+Em homologação, use as credenciais da aba **Teste** da mesma aplicação. No teste de Pix, preencha o nome do comprador no checkout com `APRO`. Esse nome é enviado ao provedor no campo `payer.first_name` para que o Mercado Pago simule a aprovação após criar a cobrança. Para cartão, use os cartões de teste listados no painel. [Teste de Pix](https://www.mercadopago.com.br/developers/pt/docs/checkout-api-orders/integration-test/pix) · [Teste de cartão](https://www.mercadopago.com.br/developers/pt/docs/checkout-api-orders/integration-test/cards)
+
+Cadastre as faixas de CEP da loja. Para também aceitar bairros confirmados pelo ViaCEP fora das faixas cadastradas, informe `DELIVERY_CITY` e `DELIVERY_STATE`.
+
+As atualizações são exibidas na tela de acompanhamento. A mesma tela permite salvar a preferência de WhatsApp por pedido. O e-mail e o WhatsApp ficam desativados no ambiente atual, inclusive quando o cliente marca a opção.
+
+Para demonstrar o envio real, crie um aplicativo com WhatsApp na Meta, use o número de envio de teste e adicione seu celular à lista de destinatários de teste. Preencha `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN` e `WHATSAPP_TEST_RECIPIENT` com o telefone de teste com DDI e DDD. Defina `NOTIFY_WHATSAPP_PROVIDER=meta`. Envie antes uma mensagem do seu celular ao remetente de teste para abrir a janela de atendimento. Nesse modo o serviço envia o texto de status só ao número de teste autorizado. [API oficial do WhatsApp](https://developers.facebook.com/documentation/business-messaging/whatsapp/overview)
+
+Para clientes reais, deixe `WHATSAPP_TEST_RECIPIENT` vazio e configure na Meta um modelo de utilidade aprovado em português do Brasil. Use `WHATSAPP_TEMPLATE_NAME=aroma_status_pedido` e `WHATSAPP_TEMPLATE_LANGUAGE=pt_BR`, ou os valores do modelo cadastrado. O corpo usa três parâmetros posicionais, nesta ordem.
+
+```text
+Aroma Café. Pedido #{{1}}. Status: {{2}}. Seu código de acompanhamento é {{3}}. Veja o andamento no site do Aroma Café.
+```
+
+Em desenvolvimento, o proxy do Angular direciona `/api` para o Nest. Na publicação, direcione `/api/*` para o Nest no proxy reverso, inclusive as rotas de catálogo para que o checkout receba os IDs dos produtos do banco.
 
 ### Autenticação
 
@@ -163,7 +195,6 @@ Cada responsável detalha os campos no Swagger do próprio módulo e atualiza es
 | 3. Pedidos | GET `/api/pedidos/meus` | Histórico do usuário |
 | 3. Pedidos | GET `/api/pedidos/:numero` | Detalhe de um pedido |
 | 3. Pedidos | GET `/api/pedidos` | Todos os pedidos (admin) |
-| 3. Pedidos | PATCH `/api/pedidos/:numero/status` | Atualiza status (admin) |
 | 3. Pedidos | POST `/api/cupons/validar` | Valida cupom de desconto |
 | 4. Avaliações e contatos | GET, POST `/api/avaliacoes` | Lista e cria avaliações |
 | 4. Avaliações e contatos | POST `/api/contatos` | Mensagem de contato |

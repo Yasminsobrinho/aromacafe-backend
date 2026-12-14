@@ -1,9 +1,9 @@
-
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsIn,
@@ -13,8 +13,11 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
+  MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -33,6 +36,9 @@ export class ItemPedidoDto {
   quantidade: number;
 }
 
+// Endereço só é exigido quando o pedido é para entrega.
+const exigeEndereco = (o: CreatePedidoDto): boolean => o.tipoEntrega !== 'retirada';
+
 export class CreatePedidoDto {
   @ApiProperty({ example: 'Maria Silva' })
   @IsString()
@@ -48,25 +54,42 @@ export class CreatePedidoDto {
   @MinLength(10)
   telefone: string;
 
-  @ApiPropertyOptional({ example: '20040-020' })
+  @ApiPropertyOptional({ description: 'Aceita avisos deste pedido por WhatsApp' })
   @IsOptional()
-  @IsString()
+  @IsBoolean()
+  receberWhatsApp?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['entrega', 'retirada'],
+    default: 'entrega',
+    description: 'Se omitido, o pedido é de entrega (comportamento anterior).',
+  })
+  @IsOptional()
+  @IsIn(['entrega', 'retirada'])
+  tipoEntrega?: 'entrega' | 'retirada';
+
+  @ApiPropertyOptional({ example: '20040-020' })
+  @ValidateIf((o: CreatePedidoDto) => exigeEndereco(o) || o.cep !== undefined)
+  @Matches(/^\d{5}-?\d{3}$/, { message: 'Informe um CEP válido de 8 dígitos.' })
   cep?: string;
 
-  @ApiProperty({ example: 'Av. Rio Branco' })
+  @ApiPropertyOptional({ example: 'Av. Rio Branco', description: 'Obrigatório na entrega' })
+  @ValidateIf(exigeEndereco)
   @IsString()
   @MinLength(3)
-  endereco: string;
+  endereco?: string;
 
-  @ApiProperty({ example: '100' })
+  @ApiPropertyOptional({ example: '100', description: 'Obrigatório na entrega' })
+  @ValidateIf(exigeEndereco)
   @IsString()
   @IsNotEmpty()
-  numero: string;
+  numero?: string;
 
-  @ApiProperty({ example: 'Centro' })
+  @ApiPropertyOptional({ example: 'Centro', description: 'Obrigatório na entrega' })
+  @ValidateIf(exigeEndereco)
   @IsString()
   @MinLength(3)
-  bairro: string;
+  bairro?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -89,6 +112,12 @@ export class CreatePedidoDto {
   @IsNumber()
   @Min(0)
   valorTroco?: number;
+
+  @ApiPropertyOptional({ example: 'AROMA10', description: 'Código do cupom (o valor é calculado no servidor)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  cupom?: string;
 
   @ApiProperty({ type: [ItemPedidoDto] })
   @IsArray()
