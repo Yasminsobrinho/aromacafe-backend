@@ -76,6 +76,58 @@ Campos de Drink (em inglês porque o `cardapio.ts` do Angular lê assim):
 | `description` | texto (opcional) | `"Café com leite vaporizado"` |
 | `image` | texto (opcional) | `"lattedebaunilha.jpg"` |
 
+### Produtos (administração do catálogo e estoque)
+
+Rotas só para administradores. Exigem `Authorization: Bearer <token>` de um usuário com `role: "admin"`: sem token a resposta é 401, e com token de usuário comum é 403. Comidas e bebidas são criadas pela mesma rota, e a `categoria` decide onde o produto é salvo.
+
+| Método | Rota | Resposta |
+|---|---|---|
+| POST | `/api/produtos` | 201 produto criado; 400 dados inválidos; 401; 403; 409 já existe produto com esse nome |
+| PATCH | `/api/produtos/:id` | 200 produto atualizado; 400 dados ou id inválidos; 401; 403; 404 não encontrado; 409 nome repetido |
+| DELETE | `/api/produtos/:id` | 204 sem corpo; 400 id inválido; 401; 403; 404 não encontrado |
+
+Corpo do POST:
+
+| Campo | Tipo | Obrigatório | Exemplo |
+|---|---|---|---|
+| `categoria` | `salgados` ou `doces` (comida); `quente` ou `gelada` (bebida) | sim | `"doces"` |
+| `nome` | texto (máx. 80) | sim | `"Brownie"` |
+| `descricao` | texto (máx. 300) | sim | `"Chocolate com nozes"` |
+| `preco` | número maior que 0, até 2 casas decimais | sim | `7.9` |
+| `imagem` | texto | sim | `"brownie.jpg"` |
+| `precoAntigo` | texto, só para comidas | não | `"16,99"` |
+| `estoque` | inteiro maior ou igual a 0 (padrão 0) | não | `5` |
+| `disponivel` | verdadeiro ou falso | não | `true` |
+
+No PATCH todos os campos são opcionais, e a `categoria` não pode ser alterada (400).
+
+Regras:
+
+- Estoque 0 deixa o produto indisponível (`disponivel: false`) automaticamente. Enviar `disponivel: true` com estoque 0 devolve 400.
+- Sem informar `estoque`, o produto nasce com estoque 0 e, portanto, indisponível.
+- O nome não pode repetir entre as comidas, nem entre as bebidas (não diferencia maiúsculas e acentos).
+- `precoAntigo` só vale para comidas (400 em bebidas).
+- O DELETE apaga de vez. Para esconder um produto do cardápio, use PATCH com `disponivel: false`.
+
+Resposta (mesma estrutura para comida e bebida; só a comida tem `precoAntigo`):
+
+```json
+{
+  "id": "664f1c2e8a1b2c3d4e5f6a7b",
+  "categoria": "doces",
+  "nome": "Brownie",
+  "descricao": "Chocolate com nozes",
+  "preco": 7.9,
+  "precoAntigo": "",
+  "imagem": "brownie.jpg",
+  "estoque": 5,
+  "disponivel": true
+}
+```
+
+Atenção: a resposta de uma bebida usa `nome`, `descricao`, `preco` e `imagem`, diferente do `GET /api/drinks` (`name`, `description`, `price`, `image`). A categoria vem como `quente` ou `gelada` (no GET, o campo `type` vem como `hot` ou `cold`).
+
+
 ### Pedidos (checkout)
 
 | Método | Rota | Resposta |
@@ -158,7 +210,7 @@ Cada responsável detalha os campos no Swagger do próprio módulo e atualiza es
 | 1. Autenticação | POST `/api/auth/apple` | Login com token da Apple |
 | 1. Autenticação | DELETE `/api/users/me` | Exclui a conta do usuário logado |
 | 2. Administração | POST `/api/admin/login` | Login do administrador |
-| 2. Administração | POST, PATCH, DELETE `/api/foods` e `/api/drinks` | Gerenciar cardápio (admin) |
+| 2. Administração | POST, PATCH, DELETE `/api/produtos` | Gerenciar catálogo e estoque (admin); ver seção Produtos |
 | 2. Administração | GET `/api/admin/resumo` | Números do painel |
 | 3. Pedidos | GET `/api/pedidos/meus` | Histórico do usuário |
 | 3. Pedidos | GET `/api/pedidos/:numero` | Detalhe de um pedido |
