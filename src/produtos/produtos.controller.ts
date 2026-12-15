@@ -8,6 +8,7 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { AdminGuard } from '../auth/admin.guard.js';
 import { AuthGuard } from '../auth/auth.guard.js';
 import { CreateProdutoDto } from './dto/create-produto.dto.js';
@@ -15,6 +16,8 @@ import { UpdateProdutoDto } from './dto/update-produto.dto.js';
 import { ProdutosService } from './produtos.service.js';
 
 // Todas as rotas daqui exigem login (AuthGuard) e role 'admin' (AdminGuard)
+@ApiTags('produtos')
+@ApiBearerAuth()
 @Controller('produtos')
 @UseGuards(AuthGuard, AdminGuard)
 export class ProdutosController {
