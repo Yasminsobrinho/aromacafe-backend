@@ -11,7 +11,7 @@ import {
 } from '@nestjs/common';
 
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, type ClientSession } from 'mongoose';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { Pedido, type PedidoDocument } from './schemas/pedido.schema.js';
@@ -32,6 +32,7 @@ import { Drink } from '../drinks/schemas/drink.schema.js';
 import { DeliveryService } from '../delivery/delivery.service.js';
 import { arredondar } from '../delivery/delivery.rules.js';
 import { NotificationsService } from '../notifications/notifications.service.js';
+import { ReversaoOrderService } from '../payments/reversao-order.service.js';
 import { calcularDescontoCupom } from './cupons.js';
 
 // sem O/0/I/1/L para não confundir quando o cliente digita
@@ -48,6 +49,14 @@ const PREVISAO_RETIRADA_MIN = (): number =>
 
 const hashChaveResumo = (chave: string) => createHash('sha256').update(chave).digest('hex');
 
+function podeCancelarDiretamente(pedido: Pick<Pedido, 'status' | 'formaPagamento' | 'statusPagamento' | 'chaveIdempotenciaPagamento' | 'mercadoPagoOrderId'>): boolean {
+  if (pedido.formaPagamento === 'Dinheiro') return pedido.status === 'recebido';
+  if (pedido.status === 'recebido') return pedido.statusPagamento === 'aprovado' && !!pedido.mercadoPagoOrderId;
+  if (pedido.status !== 'aguardando_pagamento') return false;
+  if (pedido.statusPagamento === 'recusado' || pedido.statusPagamento === 'cancelado') return true;
+  return pedido.statusPagamento === 'pendente' && (!!pedido.mercadoPagoOrderId || !pedido.chaveIdempotenciaPagamento);
+}
+
 @Injectable()
 export class PedidosService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PedidosService.name);
@@ -55,7 +64,10 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
   async onModuleInit(): Promise<void> {
     await this.pedidoModel.init();
-    this.timerNotificacoes = setInterval(() => void this.reenfileirarNotificacoes(), 30_000);
+    this.timerNotificacoes = setInterval(() => {
+      void this.reenfileirarNotificacoes();
+      void this.reconciliarCancelamentos();
+    }, 30_000);
     this.timerNotificacoes.unref();
   }
 
@@ -88,6 +100,29 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     }
 
     return pedido;
+  }
+
+  private async reconciliarCancelamentos(): Promise<void> {
+    try {
+      const atrasados = await this.pedidoModel.find({
+        chaveCancelamento: { $exists: true },
+        status: { $in: ['aguardando_pagamento', 'recebido'] },
+        updatedAt: { $lt: new Date(Date.now() - 60_000) },
+      }).select('+chaveCancelamento +estoqueReservado').sort({ updatedAt: 1 }).limit(5).exec();
+
+      await Promise.all(atrasados.map(async (pedido) => {
+        const chave = pedido.chaveCancelamento;
+        if (!chave) return;
+        const reservado = await this.pedidoModel.updateOne(
+          { _id: pedido._id, chaveCancelamento: chave, updatedAt: pedido.updatedAt },
+          { $currentDate: { updatedAt: true } },
+          { timestamps: false },
+        ).exec();
+        if (reservado.modifiedCount === 1) await this.concluirCancelamento(pedido, chave);
+      }));
+    } catch {
+      this.logger.warn('Ainda há cancelamentos aguardando confirmação.');
+    }
   }
 
   // REGISTRAR UMA NOVA TENTATIVA DE PAGAMENTO
@@ -130,6 +165,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
           statusPagamento: 'pendente',
           mercadoPagoOrderId: { $exists: false },
           chaveIdempotenciaPagamento: { $exists: false },
+          chaveCancelamento: { $exists: false },
         },
         {
           $inc: {
@@ -221,6 +257,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
           statusPagamento: {
             $in: ['recusado', 'cancelado'],
           },
+          chaveCancelamento: { $exists: false },
         },
         {
           $inc: { tentativasPagamento: 1 },
@@ -261,6 +298,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
     private readonly delivery: DeliveryService,
     private readonly notificacoes: NotificationsService,
+    private readonly reversao: ReversaoOrderService,
   ) {}
 
   async create(dto: CreatePedidoDto): Promise<PedidoCriadoDto> {
@@ -420,7 +458,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
         }
         baixasAplicadas.push(item);
       }
-      pedido = await this.salvarNovoPedido(dadosPedido);
+      pedido = await this.salvarNovoPedido({ ...dadosPedido, estoqueReservado: baixasAplicadas });
     } catch (erro) {
       const reposicoes = await Promise.allSettled(baixasAplicadas.map((item) =>
         this.movimentarEstoque(item.tipo, item.id, item.quantidade),
@@ -447,12 +485,12 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private movimentarEstoque(tipo: 'food' | 'drink', id: string, variacao: number) {
+  private movimentarEstoque(tipo: 'food' | 'drink', id: string, variacao: number, session?: ClientSession) {
     const filtro = { _id: id, ...(variacao < 0 ? { estoque: { $gte: -variacao } } : {}) };
     const alteracao = { $inc: { estoque: variacao } };
     return tipo === 'food'
-      ? this.foodModel.updateOne(filtro, alteracao).exec()
-      : this.drinkModel.updateOne(filtro, alteracao).exec();
+      ? this.foodModel.updateOne(filtro, alteracao, { session }).exec()
+      : this.drinkModel.updateOne(filtro, alteracao, { session }).exec();
   }
 
   private async salvarNovoPedido(dados: Partial<Pedido>) {
@@ -476,7 +514,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
   async acompanhar(codigo: string, chaveResumo?: string) {
     const p = await this.pedidoModel
       .findOne({ codigoAcompanhamento: codigo.trim().toUpperCase() })
-      .select('+chaveResumoHash')
+      .select('+chaveResumoHash +chaveCancelamento')
       .lean()
       .exec();
 
@@ -506,6 +544,8 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       numero: p.numero,
       cliente: p.cliente.nome.trim().split(/\s+/)[0],
       ...(podeVerResumo ? {
+        podeCancelar: podeCancelarDiretamente(p),
+        cancelamentoPendente: !!p.chaveCancelamento && status !== 'cancelado',
         dadosCliente: {
           nome: p.cliente.nome,
           ...(p.tipoEntrega === 'retirada' ? {} : {
@@ -548,6 +588,80 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
       taxaEntrega: p.taxaEntrega ?? 0,
       total: p.total,
     };
+  }
+
+  async cancelarPeloCliente(codigo: string, chaveResumo?: string) {
+    if (!chaveResumo || !/^[\w-]{43}$/.test(chaveResumo)) {
+      throw new NotFoundException('Pedido não encontrado.');
+    }
+
+    const filtroPrivado = {
+      codigoAcompanhamento: codigo.trim().toUpperCase(),
+      chaveResumoHash: hashChaveResumo(chaveResumo),
+    };
+    const pedido = await this.pedidoModel.findOne(filtroPrivado).select('+chaveCancelamento +estoqueReservado').exec();
+    if (!pedido) throw new NotFoundException('Pedido não encontrado.');
+
+    if (pedido.status === 'cancelado') return this.acompanhar(codigo, chaveResumo);
+    if (!podeCancelarDiretamente(pedido)) {
+      throw new ConflictException('Este pedido não pode ser cancelado por aqui. Fale com a loja.');
+    }
+
+    const chave = pedido.chaveCancelamento ?? randomUUID();
+    if (!pedido.chaveCancelamento) {
+      const bloqueado = await this.pedidoModel.updateOne({
+          ...filtroPrivado,
+          chaveCancelamento: { $exists: false },
+          status: pedido.status,
+          statusPagamento: pedido.statusPagamento,
+          chaveIdempotenciaPagamento: pedido.chaveIdempotenciaPagamento ?? { $exists: false },
+          mercadoPagoOrderId: pedido.mercadoPagoOrderId ?? { $exists: false },
+        }, { $set: { chaveCancelamento: chave } }).exec();
+      if (bloqueado.modifiedCount !== 1) {
+        throw new ConflictException('O pedido mudou enquanto você confirmava. Confira o status e tente novamente.');
+      }
+    }
+
+    await this.concluirCancelamento(pedido, chave);
+    return this.acompanhar(codigo, chaveResumo);
+  }
+
+  private async concluirCancelamento(pedido: PedidoDocument, chave: string) {
+    const houveCobranca = pedido.formaPagamento !== 'Dinheiro' && pedido.mercadoPagoOrderId
+      && ['pendente', 'aprovado'].includes(pedido.statusPagamento);
+    const statusPagamento = houveCobranca
+      ? await this.reversao.reverter(pedido.mercadoPagoOrderId!, pedido.total, chave)
+      : 'cancelado';
+    const nota = statusPagamento === 'estornado'
+      ? 'Pedido cancelado pelo cliente. Estorno confirmado pelo Mercado Pago.'
+      : 'Pedido cancelado pelo cliente.';
+    const atualizar = (session?: ClientSession) => this.pedidoModel.findOneAndUpdate(
+      { _id: pedido._id, chaveCancelamento: chave, status: { $in: ['aguardando_pagamento', 'recebido'] } },
+      {
+        $set: { status: 'cancelado', statusPagamento },
+        $unset: { chaveCancelamento: '' },
+        $push: {
+          historico: { status: 'cancelado', nota, em: new Date() },
+          notificacoesPendentes: { status: 'cancelado', nota },
+        },
+      },
+      { returnDocument: 'after', session },
+    ).exec();
+
+    const reservado = pedido.estoqueReservado ?? [];
+    const cancelado = reservado.length ? await this.pedidoModel.db.transaction(async (session) => {
+      const canceladoNaTransacao = await atualizar(session);
+      if (!canceladoNaTransacao) return null;
+      for (const item of reservado) {
+        await this.movimentarEstoque(item.tipo, item.id, item.quantidade, session);
+      }
+      return canceladoNaTransacao;
+    }) : await atualizar();
+
+    if (cancelado) await this.notificar(cancelado, 'cancelado', nota);
+    if (!cancelado && !(await this.pedidoModel.exists({ _id: pedido._id, status: 'cancelado' }))) {
+      throw new ConflictException('O pedido mudou enquanto você confirmava. Confira o status ou fale com a loja.');
+    }
   }
 
   async atualizarPreferenciaWhatsApp(codigo: string, receberWhatsApp: boolean) {
@@ -604,7 +718,7 @@ export class PedidosService implements OnModuleInit, OnModuleDestroy {
 
     const atualizado = await this.pedidoModel
       .findOneAndUpdate(
-        { _id: pedido._id, status: atual },
+        { _id: pedido._id, status: atual, chaveCancelamento: { $exists: false } },
         {
           $set: { status: novo },
           $push: {

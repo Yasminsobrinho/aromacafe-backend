@@ -42,6 +42,12 @@ export class PedidosStatusController {
     return this.pedidos.atualizarPreferenciaWhatsApp(codigo, dto.receberWhatsApp);
   }
 
+  @Patch('acompanhar/:codigo/cancelar')
+  @Header('Cache-Control', 'no-store')
+  cancelar(@Param('codigo') codigo: string, @Headers('x-chave-resumo') chaveResumo?: string) {
+    return this.pedidos.cancelarPeloCliente(codigo, chaveResumo);
+  }
+
   @Get('admin/lista')
   @AdminOnly()
   @ApiQuery({ name: 'status', required: false, enum: STATUS })

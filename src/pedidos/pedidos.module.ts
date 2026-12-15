@@ -12,6 +12,7 @@ import { Drink, DrinkSchema } from '../drinks/schemas/drink.schema.js';
 
 import { DeliveryModule } from '../delivery/delivery.module.js';
 import { NotificationsModule } from '../notifications/notifications.module.js';
+import { ReversaoOrderService } from '../payments/reversao-order.service.js';
 
 @Module({
   imports: [
@@ -24,7 +25,7 @@ import { NotificationsModule } from '../notifications/notifications.module.js';
     NotificationsModule,
   ],
   controllers: [PedidosController, PedidosStatusController, AdminController],
-  providers: [PedidosService],
+  providers: [PedidosService, ReversaoOrderService],
   exports: [PedidosService],
 })
 export class PedidosModule {}

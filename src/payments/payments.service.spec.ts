@@ -286,6 +286,7 @@ describe('Pagamento com Mercado Pago', () => {
       {} as never,
       {} as never,
       notificacoes as unknown as NotificationsService,
+      {} as never,
     );
     vi.spyOn(pedidos, 'buscarParaPagamento').mockResolvedValue(pedido as never);
     vi.spyOn(pedidos, 'vincularOrderPagamento').mockResolvedValue(

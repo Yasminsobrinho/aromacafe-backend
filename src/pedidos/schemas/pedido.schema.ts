@@ -51,7 +51,7 @@ export class Pedido {
 
   @Prop({
     required: true,
-    enum: ['pendente', 'aprovado', 'recusado', 'cancelado'],
+    enum: ['pendente', 'aprovado', 'recusado', 'cancelado', 'estornado'],
     default: 'pendente',
   })
   statusPagamento: string;
@@ -100,6 +100,9 @@ export class Pedido {
   @Prop({ type: Number, default: 0 })
   estoque: number;
 
+  @Prop({ type: [{ _id: false, tipo: String, id: String, quantidade: Number }], default: undefined, select: false })
+  estoqueReservado?: { tipo: 'food' | 'drink'; id: string; quantidade: number }[];
+
   // ---- Entrega e acompanhamento (campos novos; pedidos antigos continuam válidos) ----
 
   @Prop({ default: 'entrega', enum: ['entrega', 'retirada'] })
@@ -120,6 +123,9 @@ export class Pedido {
 
   @Prop({ select: false })
   chaveResumoHash?: string;
+
+  @Prop({ select: false })
+  chaveCancelamento?: string;
 
   @Prop({
     type: [{ status: String, nota: String, em: Date }],
